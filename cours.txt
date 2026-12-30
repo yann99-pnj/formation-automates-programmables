@@ -1,0 +1,461 @@
+@part Comprendre | Ce qu'il y a dans l'armoire, et comment ça tourne.
+# automate | L'automate | Un ordinateur qui ne s'arrête jamais
+lead: Ton PC redémarre quand il veut. L'automate d'une station d'eau tourne depuis douze ans, à 50 °C, dans la poussière, à côté d'un moteur de 30 kW. Ce n'est pas le même métier.
+but: Dire ce qu'est un automate et quand le choisir.
+prep: Rien.
+## Avant : des murs de relais
+Jusqu'aux années 1960, la logique d'une usine se câblait avec des relais. Changer un modèle de voiture voulait dire recâbler des armoires entières. L'**automate programmable industriel** (API, ou PLC en anglais) a remplacé les fils par un programme. Le métier a gardé les dessins de l'époque : c'est de là que vient le langage à contacts.
+@sim hero
+Appuie sur Marche, relâche : le moteur continue. Puis coupe le fil du bouton d'arrêt, et compare les deux câblages. Toute la prudence du métier est dans cette différence.
+## Ce qu'il y a dedans
+@flow Alimentation::230 V vers 24 V continu | Unité centrale::exécute le programme | Entrées::lisent boutons et capteurs | Sorties::commandent contacteurs et vannes | Communication::réseau, écran, superviseur
+Un automate compact réunit tout dans un boîtier. Un automate **modulaire** s'agrandit avec des cartes sur un rail.
+## Automate, microcontrôleur ou PC ?
+@table | Automate | Microcontrôleur | PC
+Prix du matériel | Élevé | Très faible | Moyen
+Entrées 24 V protégées | Oui, d'origine | À construire | Non
+Modifier en marche | Oui | Rarement | Non
+Dépannage par un électricien | Oui | Non | Non
+Fabriqué à 100 000 exemplaires | Trop cher | Idéal | Trop cher
+@end
+Une machine unique qui doit durer vingt ans : automate. Un produit vendu en masse : microcontrôleur. Un calcul lourd, comme la vision : PC industriel, qui parle à l'automate.
+? Un drone de loisir : automate ou microcontrôleur ? | Microcontrôleur : léger, bon marché, produit en série.
+? Pourquoi garder un langage qui dessine des relais ? | Parce que la personne qui dépanne à 3 h du matin est souvent électricienne. Elle doit lire le programme comme un schéma.
+# cablage | Le câblage | Entrées, sorties et fils coupés
+lead: La moitié des pannes d'une machine ne sont pas dans le programme. Elles sont dans un fil, une borne ou un capteur.
+but: Choisir un contact NO ou NC, un capteur PNP ou NPN, une sortie relais ou transistor.
+prep: L'automate. Loi d'Ohm.
+> **Danger.** Une armoire contient du 230 V ou du 400 V. Cette formation n'habilite pas à y travailler. Coupe, consigne, vérifie l'absence de tension, et laisse la puissance à une personne habilitée.
+## Les entrées logiques
+Une entrée standard fonctionne en 24 V continu. Pour le type le plus courant (type 1 de la norme) : moins de 5 V vaut 0, plus de 15 V vaut 1. Entre les deux, rien n'est garanti. Un filtre de quelques millisecondes efface les rebonds.
+## NO ou NC : la question de sécurité
+- **NO** (normalement ouvert) : le courant passe quand on appuie. Pour **mettre en marche**.
+- **NC** (normalement fermé) : le courant passe au repos et se coupe quand on appuie. Pour **arrêter**.
+**Pourquoi l'arrêt est-il en NC ?** Si le fil casse, l'entrée tombe à 0, comme si on appuyait. La machine s'arrête. Avec un contact NO, le fil cassé ne se voit pas, et le jour où l'on appuie, rien ne se passe.
+> **Règle** : une panne doit mener à l'état sûr. On l'appelle la **sécurité positive**.
+Conséquence dans le programme : l'entrée d'un arrêt vaut **1 au repos**. On écrit donc `AND BP_arret`, sans `NOT`. C'est la première source d'erreur des débutants.
+## PNP ou NPN
+@table Capteur | Quand il détecte | Entrée nécessaire
+PNP | Envoie le +24 V | Commun au 0 V. Le plus courant en Europe
+NPN | Relie au 0 V | Commun au +24 V. Courant en Asie
+@end
+Un PNP sur une entrée prévue pour NPN ne marche jamais. Vérifie avant de commander.
+## Les sorties
+@table Sortie | Pour | Attention
+Relais | Alternatif ou continu, quelques ampères | S'use : des centaines de milliers de manœuvres, pas plus
+Transistor | 24 V continu, rapide | Environ 0,5 A, continu seulement
+@end
+Une sortie ne commande **jamais** un moteur directement. Elle commande la bobine d'un **contacteur**, qui commute la puissance.
+Une bobine renvoie une surtension quand on la coupe. Une diode de roue libre en continu, un circuit RC en alternatif, protègent la sortie.
+? Une sortie bat toutes les 2 s, jour et nuit. Relais ou transistor ? | Transistor. 43 200 manœuvres par jour : le relais serait usé en quelques semaines.
+? Un capteur de niveau très haut doit arrêter une pompe. NO ou NC ? | NC : fil coupé ou capteur atteint, dans les deux cas la pompe s'arrête.
+? Un thermique (protection du moteur) vaut 1 dans l'automate. Bon ou mauvais signe ? | Bon signe : contact NC fermé, moteur sain.
+# cycle | Le cycle | Lire, calculer, écrire, recommencer
+lead: L'automate ne « réagit » pas à un bouton. Il passe le voir, des dizaines de fois par seconde. Entre deux passages, il est aveugle.
+but: Prédire si une impulsion sera vue, et éviter la double écriture.
+prep: Le câblage.
+@flow 1. Lire::photographier toutes les entrées | 2. Calculer::tout le programme, de haut en bas | 3. Écrire::envoyer toutes les sorties | 4. Entretien::réseau, diagnostic, chien de garde
+Pendant l'étape 2, une entrée qui change **ne se voit pas** : le programme travaille sur la photo. C'est voulu : toutes les lignes voient le même monde.
+@sim scrutation
+## Deux conséquences
+- **Impulsion trop courte** : pour être vue à coup sûr, elle doit durer plus d'un cycle, filtre d'entrée compris. Sinon, on prend un compteur rapide ou une entrée d'alarme.
+- **Temps de réponse** : au pire, l'événement arrive juste après la photo. Il attend un cycle, puis le calcul d'un autre.
+= t_{max} = t_{filtre} + 2\,T_{cycle} + t_{sortie}
+Exemple : filtre 3 ms, cycle 10 ms, relais 10 ms : $3+20+10 = 33$ ms.
+## La faute la plus célèbre
+@code 02_cycle.st
+Les sorties partent à la **fin** du cycle. Écrire deux fois la même sortie, c'est garder seulement la dernière valeur. La première ligne ne sert à rien, et tu vas chercher longtemps.
+> **Règle** : une sortie s'écrit à **un seul endroit** du programme.
+## Le chien de garde
+Si un cycle dépasse un maximum, 150 ms par défaut chez certains constructeurs, l'automate passe en défaut et coupe ses sorties. La cause habituelle : une boucle `WHILE` qui attend un événement. **Un programme d'automate n'attend jamais.** Il passe, note où il en est, et repasse.
+? Cycle de 20 ms, filtre négligé. Une pièce passe devant une cellule en 12 ms. | Elle sera vue environ 6 fois sur 10. Il faut une entrée rapide.
+? Au milieu du programme, tu mets `KM1 := TRUE;`, et plus bas `KM1 := FALSE;`. Le contacteur bat-il ? | Non. Il reste ouvert : seule la valeur finale sort.
+@part Programmer | Du contact au Grafcet.
+# ladder | Le ladder | Dessiner des contacts
+lead: Deux barres verticales, des barreaux. Le « courant » part de gauche. S'il arrive à droite, la bobine s'active.
+but: Lire et écrire un réseau à contacts, avec auto-maintien.
+prep: Le cycle.
+@table Symbole | Nom | Laisse passer si
+`—| |—` | Contact ouvert | La variable vaut 1
+`—|/|—` | Contact fermé | La variable vaut 0
+`—( )—` | Bobine | Reçoit le résultat
+`—(S)—` | Mise à 1 | Reste à 1 après coup
+`—(R)—` | Remise à 0 | Reste à 0 après coup
+@end
+En **série** : ET. En **parallèle** : OU.
+> **Le piège** : le contact `—|/|—` du programme n'est pas le bouton NC de l'armoire. Le premier teste une variable, le second est du métal. Un bouton d'arrêt **NC** donne 1 au repos : on met donc un contact **ouvert** `—| |—` dans le ladder.
+## L'auto-maintien
+@snippet Marche et arrêt d'un moteur, en ladder
+|  BP_marche   BP_arret   Thermique          KM1  |
+|----| |---+-----| |--------| |--------------( )--|
+|          |                                      |
+|----| |---+                                      |
+|   KM1                                           |
+@end
+Le bouton lance, puis le contact `KM1` prend le relais. L'arrêt est en série avec les deux branches : il gagne toujours.
+@code 01_marche_arret.st
+Suis `KM1` : départ, arrêt, départ, coupure par le thermique. Quand le thermique revient, le moteur **ne repart pas seul**. Et avec les deux boutons enfoncés, l'arrêt l'emporte.
+> Après une coupure de courant aussi, `KM1` retombe à 0 : pas de redémarrage surprise. C'est une exigence de sécurité, et l'auto-maintien la donne gratuitement.
+## Bobines S et R
+Elles font la même chose en deux lignes. La **dernière** écrite gagne. Place donc le `R` d'arrêt en dessous du `S`, ou utilise un bloc `RS`, dont la remise à 0 domine.
+? Écris l'équation : la lampe s'allume si exactement un des deux interrupteurs est à 1. | `Lampe := (A AND NOT B) OR (NOT A AND B);` ou `A XOR B`. En ladder : deux branches parallèles de deux contacts.
+? Deux sens de marche, KM_av et KM_ar. Que faut-il ajouter ? | Un verrouillage : `AND NOT KM_ar` dans l'un, `AND NOT KM_av` dans l'autre. **Et** un verrouillage câblé entre les contacteurs : le programme ne suffit pas contre un contact collé.
+# st | Le texte structuré | Écrire au lieu de dessiner
+lead: Pour trois contacts, le ladder est imbattable. Pour une moyenne, une recette ou un calcul, une ligne de texte vaut vingt barreaux.
+but: Lire et écrire du texte structuré (ST).
+prep: Le ladder.
+La norme **IEC 61131-3** définit les langages communs à tous les constructeurs.
+@table Langage | Forme | Pour
+LD (ladder) | Contacts | Logique, dépannage
+FBD | Blocs reliés | Régulation, sécurité
+ST | Texte | Calculs, boucles, machines à états
+SFC | Étapes et transitions | Cycles, cousin du Grafcet
+IL | Suite d'instructions | Ancien : retiré de l'édition la plus récente
+@end
+## L'essentiel de la syntaxe
+@table Élément | Exemple
+Affecter | `Pompe := TRUE;`
+Comparer | `IF Niveau >= 2.5 THEN ... END_IF;`
+Choisir | `CASE Etape OF 0: ... 1: ... END_CASE;`
+Durée | `T#3s`, `T#250ms`
+Commentaire | `(* comme ceci *)`
+Appeler un bloc | `Tempo(IN := Marche, PT := T#5s);`
+Lire son résultat | `Tempo.Q`
+@end
+Attention : `:=` affecte, `=` compare. C'est l'inverse du C.
+@table Type | Contenu
+BOOL | 0 ou 1
+INT, DINT | Entier sur 16 ou 32 bits
+REAL | Nombre à virgule, 32 bits
+TIME | Une durée
+ARRAY, STRUCT | Tableau, regroupement
+@end
+## Le bloc fonctionnel
+C'est la meilleure idée de la norme. Un **bloc** (FB) a une mémoire. On en crée un exemplaire par objet : `Tempo1`, `Tempo2`, `Vanne_eau`, `Vanne_gaz`. Une **fonction** (FC), elle, n'a pas de mémoire.
+Écris un bloc `Moteur` une fois, avec marche, arrêt, défaut et compteur d'heures. Puis utilise-le quarante fois.
+## L'automate de cette formation
+Les programmes `.st` du cours tournent vraiment. Le fichier `mini_api.py` les traduit et les exécute cycle par cycle, toutes les 10 ms. Le fichier `essais.py` joue la machine en face.
+@snippet Rejouer un essai chez toi
+python essais.py marche
+python essais.py tri
+@end
+> Ce petit automate accepte un sous-ensemble du langage. Sur un vrai automate, chaque programme se colle presque tel quel. Sur Siemens, le langage s'appelle SCL, et les mélanges d'entiers et de réels demandent une conversion explicite.
+? Que vaut `X` après `X := 5 / 2;` si X est un INT ? | 2 : division entière, comme en C. Écris `5.0 / 2.0` dans un REAL.
+? Deux moteurs partagent le même exemplaire de `TON`. Que se passe-t-il ? | Ils se mélangent : le second appel écrase l'état du premier. Un exemplaire par usage.
+# tempo | Les temporisateurs | Mesurer le temps sans attendre
+lead: Interdit d'attendre, donc interdit d'écrire `delay`. Un temporisateur est un chronomètre que l'on consulte à chaque cycle.
+but: Choisir entre TON, TOF et TP, et écrire un démarrage étoile-triangle.
+prep: Le texte structuré.
+@sim tempo
+@table Bloc | Sens | Usage
+TON | Retarde la montée | Confirmer un défaut, laisser le temps
+TOF | Retarde la descente | Ventilateur qui continue après l'arrêt
+TP | Impulsion de durée fixe | Dose, coup de klaxon
+@end
+Sur un `TON`, si l'entrée retombe avant la fin, le chrono **repart de zéro**. Voilà un filtre gratuit contre les faux contacts.
+## Démarrer un gros moteur
+En direct, un moteur asynchrone appelle 5 à 8 fois son courant nominal. En étoile, chaque enroulement reçoit $\sqrt{3}$ fois moins de tension, et le réseau voit **trois fois moins** de courant. Le couple aussi est divisé par trois : on démarre donc à vide.
+@code 03_etoile_triangle.st
+Regarde le trou entre étoile et triangle : 100 ms. Sans lui, l'arc du premier contacteur brûle encore quand le second se ferme, et c'est un **court-circuit**.
+Le verrouillage est mutuel dans le programme. Il doit l'être aussi dans l'armoire, par des contacts auxiliaires.
+? Un pressostat vibre et donne des défauts de 50 ms. Que faire ? | Un `TON` de 500 ms sur le défaut. Mais cherche aussi pourquoi il vibre.
+? Un clignotant 1 s / 1 s, avec deux TON ? | `T1(IN := NOT T2.Q, PT := T#1s); T2(IN := T1.Q, PT := T#1s);` et la lampe suit `T1.Q`.
+# compteurs | Les compteurs | Compter des pièces, pas des cycles
+lead: Une pièce passe devant une cellule. Ton compteur affiche 30. Le programme est pourtant « logique ».
+but: Détecter un front et compter juste.
+prep: Le cycle, les temporisateurs.
+@code 04_comptage.st
+La cellule reste active 300 ms, donc 30 cycles de 10 ms. Le compteur naïf ajoute 1 à chaque cycle : 7 pièces deviennent 210.
+Il faut compter le **front montant** : l'instant où l'entrée passe de 0 à 1. `R_TRIG` le donne, vrai pendant **un seul cycle**. Il garde simplement la valeur précédente :
+= \text{front} = \text{entrée} \cdot \overline{\text{entrée}_{précédente}}
+@table Bloc | Effet
+R_TRIG | Vrai un cycle à la montée
+F_TRIG | Vrai un cycle à la descente
+CTU | Compte vers le haut, `Q` quand `CV` atteint `PV`
+CTD | Compte vers le bas
+CTUD | Les deux : entrées et sorties d'un parking
+@end
+`CTU` détecte déjà le front lui-même. Mais dans un `IF` à toi, c'est à toi de le faire.
+> **Deux pièges** : ne place jamais un `R_TRIG` à l'intérieur d'un `IF` : s'il n'est pas appelé à chaque cycle, il rate des fronts. Et un compteur perd sa valeur à la coupure, sauf si on le déclare `RETAIN`.
+? Un codeur donne 5 000 impulsions par seconde, cycle de 10 ms. `CTU` ? | Impossible : 50 impulsions par cycle. Il faut une entrée de comptage rapide (HSC), gérée par le matériel.
+? Un bouton doit allumer, puis éteindre au second appui. | `F(CLK := BP); IF F.Q THEN Lampe := NOT Lampe; END_IF;`
+# grafcet | Le Grafcet | Dessiner un cycle avant de l'écrire
+lead: Avec vingt entrées et dix sorties, les équations deviennent illisibles. Le Grafcet pose une question plus simple : où en est la machine, et qu'attend-elle ?
+but: Tracer un Grafcet et appliquer les règles d'évolution.
+prep: Le ladder.
+## Le dessin
+- **Étape** (carré) : une situation stable. Active ou non. L'étape initiale a un double cadre.
+- **Action** (rectangle à droite) : ce que fait la machine pendant l'étape.
+- **Transition** (trait) avec sa **réceptivité** : ce qu'il faut pour passer à la suite.
+@sim perceuse
+Clique sur un capteur « trop tôt » : rien ne se passe. Une réceptivité ne compte que si l'étape juste au-dessus est active. **C'est toute la force du Grafcet** : à chaque instant, une seule question.
+## Les cinq règles
+- Au démarrage, les étapes initiales sont actives.
+- Une transition est franchie si toutes les étapes qui la précèdent sont actives **et** si sa réceptivité est vraie.
+- Le franchissement active toutes les étapes suivantes et désactive toutes les précédentes, en même temps.
+- Plusieurs transitions franchissables le sont **simultanément**.
+- Une étape à la fois activée et désactivée reste active.
+## Choisir ou faire en parallèle
+@table Structure | Dessin | Sens
+Divergence en OU | Un trait simple, plusieurs transitions | Une seule branche. Les conditions doivent s'exclure
+Divergence en ET | Un double trait, une seule transition | Toutes les branches partent ensemble
+Convergence en ET | Un double trait | On attend que toutes les branches aient fini
+@end
+## Mémoire ou non
+Une action simple (`KM1`) s'arrête avec l'étape. Une action **mémorisée** (`KM1 := 1`) continue jusqu'à un `KM1 := 0`. Le cas type : la bride qui tient la pièce pendant trois étapes.
+? Deux branches en OU, conditions `a` et `b`. Les deux arrivent ensemble : que faire ? | Donner une priorité : `a` et `b AND NOT a`. Sinon les deux branches partiraient.
+? Un chariot fait un aller-retour quand on appuie. Combien d'étapes ? | Trois : attente, aller, retour.
+# traduire | Du dessin au programme | Le Grafcet en texte structuré
+lead: Une étape par situation, une variable entière, trois blocs dans le bon ordre. Cette recette marche pour toutes les machines.
+but: Traduire n'importe quel Grafcet linéaire en `CASE`.
+prep: Le Grafcet, les temporisateurs.
+@flow 1. Transitions::faut-il changer d'étape ? | 2. Temps::remettre le chrono à zéro si l'étape a changé | 3. Actions::les sorties selon l'étape
+Sépare toujours ces trois blocs. Les sorties ne s'écrivent ainsi **qu'une fois**, tout en bas.
+@code 05_feux.st
+Le piéton appuie à 2 s. La demande est mémorisée, mais les voitures gardent leurs 5 s de vert. Puis orange, rouge pour tous, et enfin le vert piéton. **Le rouge partout** entre les deux est l'étape qui sauve des vies.
+## Avec des branches parallèles
+Une seule variable `Etape` ne peut pas être à deux endroits. Prends alors un booléen par étape :
+@snippet Méthode générale : un booléen par étape
+(* 1. toutes les transitions, calculees sur l'etat de depart *)
+Fr1 := X1 AND Depart;
+Fr2 := X2 AND X3 AND Fini;          (* convergence en ET *)
+(* 2. toutes les etapes *)
+X1 := Fr2 OR (X1 AND NOT Fr1);
+X2 := Fr1 OR (X2 AND NOT Fr2);
+X3 := Fr1 OR (X3 AND NOT Fr2);
+(* 3. les actions *)
+Verin := X2;
+@end
+Toutes les transitions **avant** toutes les étapes : sinon un cycle peut traverser deux étapes d'un coup, et une action ne s'exécute jamais.
+Certains automates proposent directement le SFC : tu dessines, il exécute.
+? Pourquoi numéroter les étapes 0, 10, 20 ? | Pour pouvoir en insérer une plus tard sans tout renuméroter.
+? Que manque-t-il au programme des feux pour être livré ? | Entre autres : le mode orange clignotant en cas de défaut, la surveillance des lampes, et une sécurité indépendante contre deux verts simultanés.
+@part Dans l'usine | Mesurer, réguler, communiquer, protéger.
+# analogique | L'analogique | Du courant aux mètres
+lead: Un niveau, une pression, une température arrivent sous forme de courant. L'automate voit un entier. À toi de retrouver les mètres, et de repérer le fil coupé.
+but: Mettre une mesure à l'échelle et détecter un défaut.
+prep: Le texte structuré.
+## Pourquoi 4-20 mA ?
+- Un **courant** ne s'affaiblit pas dans 300 m de câble, une tension si.
+- Le zéro de la mesure est à **4 mA**. Donc 0 mA veut dire : fil coupé. Même idée que le contact NC.
+- Deux fils suffisent souvent pour alimenter le capteur et porter la mesure.
+@sim echelle
+## La mise à l'échelle
+= y = y_{min} + \frac{N - N_{min}}{N_{max} - N_{min}}\,(y_{max} - y_{min})
+Le nombre $N$ dépend du constructeur : 0 à 27 648 chez Siemens, 0 à 4 000 ou 0 à 32 767 ailleurs. **Lis la notice de la carte.**
+@code 06_analogique.st
+Trois protections dans ce programme : le défaut est confirmé 200 ms, la valeur est bornée, et l'alarme a une **hystérésis**. Sans elle, une vague de 1 cm ferait claquer le relais toute la journée.
+Fil coupé, le niveau affiché s'arrête, mais l'alarme haute s'allume : dans le doute, on arrête le remplissage.
+## La résolution
+Une carte 12 bits découpe la pleine échelle en 4 096 pas. Sur 3 m, un pas vaut 0,7 mm. Sur 100 m, 24 mm. Le nombre de chiffres affichés à l'écran ne change rien à cela.
+? Capteur 0-10 bar en 4-20 mA. Le courant vaut 7,2 mA. | $(7{,}2-4)/16 \times 10 = 2$ bar.
+? Le multimètre donne 21,5 mA. Interprétation ? | Au-dessus de 20,5 mA environ, le capteur signale lui-même un défaut ou une saturation.
+# regulation | La régulation | Un PI dans un automate
+lead: Tenir 200 °C dans un four. Tout automate possède un bloc PID. Le connaître évite de le régler au hasard.
+but: Écrire un PI correct et le relier à une sortie tout ou rien.
+prep: L'analogique. Le module Théorie de commande aide.
+= u = K_p\,e + \frac{K_p}{T_i}\int e\,dt \qquad e = \text{consigne} - \text{mesure}
+$K_p$ réagit à l'écart présent. L'intégrale efface l'écart qui reste. La dérivée, sensible au bruit, est rarement utile sur un niveau ou un débit.
+## Quatre détails qui font la différence
+- **Une période fixe.** L'intégrale suppose un pas constant. Mets le calcul dans une **tâche cyclique** (OB30 chez Siemens), jamais dans le cycle principal, dont la durée varie.
+- **L'anti-emballement.** Quand la sortie est à 100 %, l'intégrale doit s'arrêter. Sinon elle gonfle, et le dépassement dure longtemps.
+- **Une rampe de consigne.** Passer de 25 à 200 °C d'un coup sature tout. Un degré par seconde ménage aussi le four.
+- **Le passage manuel vers auto sans à-coup** : on initialise l'intégrale pour que la sortie ne saute pas.
+## Doser avec un interrupteur
+Un relais statique est ouvert ou fermé. Pour 30 % de puissance, on ferme 0,6 s toutes les 2 s. Le four, lent, ne voit que la moyenne. C'est de la modulation de largeur, au ralenti.
+> Un relais **mécanique** ne supporte pas une période de 2 s : plus d'un million de manœuvres par mois. Prends 30 s ou plus, ou un relais statique.
+Le projet 3 met tout cela ensemble.
+? La sortie oscille sans fin autour de la consigne. Premier geste ? | Diviser $K_p$ par deux. Puis revoir $T_i$.
+? La mesure se stabilise 5 °C sous la consigne. Que manque-t-il ? | L'intégrale, ou elle est bloquée par une saturation à 100 % : puissance insuffisante.
+# reseau | Les réseaux | Faire parler l'atelier
+lead: Un variateur, douze capteurs, un écran, un serveur. Tirer un fil par information serait absurde. Un câble suffit, à condition de parler la même langue.
+but: Situer les réseaux industriels et décoder une trame Modbus.
+prep: L'analogique. Bases des réseaux.
+@table Réseau | Support | Place
+Modbus RTU | RS-485, deux fils | Ancien, simple, partout
+Modbus TCP | Ethernet | Le même, sur Ethernet
+Profinet, EtherNet/IP | Ethernet | Entrées-sorties rapides, variateurs
+EtherCAT | Ethernet | Mouvement synchronisé, sous la milliseconde
+IO-Link | Câble standard à trois fils | Dernier mètre, vers le capteur
+OPC UA | Ethernet | Vers la supervision et l'informatique
+@end
+## Modbus, octet par octet
+L'automate est un tableau de **registres** de 16 bits. On lui demande : lis, ou écris.
+@code 07_modbus.py
+Dans la première question : `03` lit des registres, `00 00` est l'adresse de départ, `00 03` le nombre. Dans la réponse, `06` annonce six octets, puis `05 dc` vaut 1500, soit 1,5 m.
+@table Fonction | Effet
+1 | Lire des bits de sortie
+3 | Lire des registres
+5 | Écrire un bit
+6 | Écrire un registre
+16 | Écrire plusieurs registres
+@end
+> **Le décalage de un** : la notice parle du registre 40001, la trame envoie l'adresse 0. Si tes valeurs sont décalées d'une case, c'est cela.
+> **Aucune protection** : Modbus n'a ni mot de passe ni chiffrement. Quiconque est sur le réseau peut écrire. Jamais d'automate relié directement à Internet : un réseau séparé, un pare-feu, et un accès distant par VPN.
+## Quand le câble se coupe
+Prévois toujours la perte de communication. Un **bit de vie** qui change chaque seconde le permet : s'il ne bouge plus depuis 3 s, on passe à l'état sûr.
+? Une valeur REAL occupe deux registres. Tu lis un nombre absurde. | Les deux mots sont probablement dans l'autre ordre. Échange-les.
+? La réponse contient `83 02`. Traduction ? | `83` est la fonction 3 avec le bit d'erreur. `02` : adresse inexistante.
+# securite | La sécurité | L'arrêt d'urgence n'est pas une ligne de code
+lead: Un automate ordinaire peut se bloquer, une sortie peut rester collée. Ce que tu ne confies jamais à ton seul programme : la vie de quelqu'un.
+but: Séparer la commande de la sécurité, et connaître les termes.
+prep: Le câblage.
+## Deux chaînes séparées
+@flow Bouton d'urgence::deux contacts NC, à accrochage | Relais de sécurité::ou automate de sécurité | Deux contacteurs en série::la puissance est coupée | Automate::informé, il ne décide pas
+L'automate standard **lit** l'état de l'arrêt d'urgence, pour afficher un message et arrêter proprement son cycle. Mais la coupure se fait **sans lui**.
+## Pourquoi tout en double ?
+Un contacteur peut souder ses contacts. S'il y en a deux en série, le second coupe. Et le relais de sécurité vérifie, avant chaque réarmement, que **les deux** sont bien retombés. Une panne isolée est donc détectée, et ne supprime pas la protection.
+@table Terme | Sens
+Arrêt de catégorie 0 | Couper l'énergie tout de suite
+Arrêt de catégorie 1 | Freiner d'abord, puis couper
+PL a à e (ISO 13849-1) | Niveau de performance d'une fonction de sécurité
+SIL (IEC 62061) | Une autre échelle, même idée
+Réarmement | Geste volontaire, distinct du départ
+@end
+Le niveau exigé vient de l'**analyse de risque** : gravité, fréquence d'exposition, possibilité d'éviter. Elle se fait avant de choisir le matériel.
+> **Réarmer n'est pas démarrer.** Déverrouiller le bouton d'urgence ne doit rien remettre en mouvement. Il faut réarmer, **puis** appuyer sur Marche.
+> Cette leçon donne le vocabulaire. Concevoir la sécurité d'une vraie machine demande les normes elles-mêmes et une personne compétente.
+? Un collègue programme l'arrêt d'urgence dans l'automate standard, « ça marche très bien ». Ta réponse ? | Cela marche tant que tout marche. Une sortie collée ou un programme bloqué, et l'arrêt n'existe plus.
+? Pourquoi freiner avant de couper, sur une scie ? | Coupée net, la lame tourne encore longtemps par inertie. Freiner est plus sûr : catégorie 1.
+# chantier | Mise en service | Du cahier des charges au démarrage
+lead: Le programme est prêt. La machine est montée. C'est maintenant que commencent les vrais problèmes, et une bonne méthode les rend courts.
+but: Structurer un projet et le mettre en service sans danger.
+prep: Toutes les leçons.
+## Les modes de marche
+Une machine n'a pas qu'un cycle automatique. Prévois dès le début :
+@table Mode | Ce qu'il fait
+Automatique | Le cycle complet
+Manuel | Chaque mouvement séparément, **sécurités actives**
+Pas à pas | Une étape à chaque appui
+Mise en référence | Ramener la machine à sa position de départ
+Défaut | Arrêté, avec une cause lisible
+@end
+Le guide **GEMMA** aide à n'en oublier aucun.
+## Un programme lisible
+- Un bloc par machine ou par actionneur. Les mêmes noms que sur le schéma électrique.
+- Les entrées recopiées dans des variables nommées, en haut. Les sorties écrites en bas.
+- Chaque étape a un **temps maximal**. Dépassé, il donne un message précis : « vérin 2 non sorti après 4 s ».
+- Une sauvegarde datée après chaque changement. Et une preuve que le programme en ligne est bien celui du dossier.
+## L'ordre de mise en service
+@flow 1. Hors tension::serrage, repérage, isolement | 2. 24 V seul::chaque entrée, une par une | 3. Sécurité::arrêts, portes, avant tout mouvement | 4. Manuel::chaque sortie, chaque sens | 5. Automatique::lent, à vide, puis en charge
+> **Le forçage** permet de tromper l'automate : mettre une entrée à 1 sans capteur. C'est utile en atelier, et dangereux sur une machine : elle peut partir. Note chaque forçage, et retire-les **tous** avant de partir.
+## L'écran de l'opérateur
+Trois règles : l'état de la machine se lit à trois mètres. Une alarme dit **quoi, où et que faire**. La couleur vive est réservée à l'anormal.
+? La machine s'arrête une fois par semaine, sans raison. Que fais-tu ? | Enregistrer l'étape, les entrées et l'heure à chaque arrêt. Souvent, un capteur lâche quelques millisecondes.
+? Un vérin ne sort pas. La LED de sortie de l'automate est allumée. Où chercher ? | Après l'automate : fusible, fil, bobine, électrovanne, pression d'air.
+@part Projets | Trois machines simulées.
+# projet1 | Tri de pièces | Projet 1 : trier sur un convoyeur
+lead: Un tapis, trois cellules, un vérin. Les grandes pièces dans le bac, les petites au bout. Et le vérin va se bloquer.
+but: Écrire un cycle complet avec surveillance de chaque étape.
+prep: Du dessin au programme.
+## Le cahier des charges
+- Une cellule à l'entrée, une en hauteur qui ne voit que les grandes, une devant le vérin.
+- Le tapis s'arrête pendant que le vérin pousse.
+- Une étape qui dure plus de 4 s est un défaut : tout s'arrête.
+- Le réarmement demande un geste : couper, puis remettre l'interrupteur de marche.
+## Le Grafcet
+@table Étape | Action | On en sort quand
+0 | Rien | Marche, et vérin rentré
+10 | Tapis | Pièce à l'entrée
+20 | Tapis, mémoriser la taille | Pièce au poste
+30 | Vérin | Vérin sorti
+40 | Rien | Vérin rentré
+50 | Tapis | La petite est partie
+90 | Voyant de défaut | Interrupteur coupé
+@end
+@code projet1_tri.st
+## Ce que montre l'essai
+Six pièces, trois de chaque : le compte est juste. Ensuite, l'essai bloque le vérin à mi-course. Quatre secondes après, étape 90 : vérin coupé, voyant allumé.
+**La taille est mémorisée** à l'étape 20, car la cellule de hauteur est plus loin en amont. Quand la pièce arrive au vérin, plus personne ne la voit de haut.
+> **La limite de ce programme** : une seule pièce à la fois entre l'entrée et le vérin. Si elles se suivent de près, il faut un **registre à décalage** : un tableau de tailles, qui avance avec le tapis.
+? Pourquoi couper le vérin en cas de défaut, et pas seulement le tapis ? | Il pousse peut-être contre une main ou une pièce coincée. Avec un distributeur à rappel, couper le fait rentrer. Selon la machine, l'état sûr peut être différent : c'est l'analyse de risque qui tranche.
+? À toi : ajoute un comptage de 6 grandes par carton, puis une pause pour changer de carton. | Une étape 60 après 40, avec un `CTU` : on en sort par un bouton « carton changé ».
+# projet2 | Station de pompage | Projet 2 : deux pompes qui se secourent
+lead: Un puits se remplit. Deux pompes le vident. Elles doivent s'user pareil, s'aider sous l'orage, et se remplacer en cas de panne.
+but: Gérer alternance, renfort et secours.
+prep: Les compteurs, les temporisateurs.
+## L'idée
+- **Hystérésis** entre deux flotteurs : on démarre en haut, on arrête en bas. Avec un seul flotteur, la pompe battrait sans arrêt.
+- **Alternance** : à chaque fin de vidange, un front descendant change la pompe prioritaire.
+- **Renfort** : niveau très haut pendant 2 s, les deux tournent jusqu'au bout.
+- **Secours** : si l'une est en panne, l'autre prend sa place.
+@code projet2_pompes.st
+## Ce que montre l'essai
+Une heure simulée. L'orage, de 25 à 30 minutes, apporte plus que ce qu'une pompe évacue : la seconde vient aider. Puis P1 tombe en panne pendant dix minutes : P2 assure seule, et l'alarme s'allume.
+Compare les démarrages : 4 et 5. Mais regarde les minutes : 13 et 22. **Alterner les démarrages n'égalise pas les heures**, surtout après une panne. Pour cela, on compte le temps de marche et on lance la moins fatiguée.
+> **Un détail qui compte** : la ligne `IF NOT N_bas` vient **après** `IF N_haut`. Si le flotteur haut reste coincé, le bas gagne, et la pompe ne tourne pas à sec. L'alarme signale l'incohérence.
+? Les deux flotteurs hauts sont hors service. Que se passe-t-il, et que faire ? | Le puits déborde sans alarme. On ajoute un capteur de niveau 4-20 mA, d'une autre technologie, et l'on compare.
+? Pourquoi limiter le nombre de démarrages par heure ? | Chaque démarrage chauffe le moteur. La notice donne un maximum, souvent 10 à 20. Il fixe le volume minimal entre les deux flotteurs.
+# projet3 | Four régulé | Projet 3 : un four à 200 °C
+lead: Une résistance, un relais tout ou rien, un capteur. Et quelqu'un qui ouvre la porte en pleine cuisson.
+but: Assembler rampe, PI, anti-emballement et modulation.
+prep: La régulation.
+@code projet3_four.st
+## Ce que montre l'essai
+La montée suit la rampe avec environ 4 °C de retard, sans dépassement notable. Le four se stabilise à 200,0 °C, vers 53 % de puissance.
+À 480 s, la porte s'ouvre vingt secondes : la chauffe se coupe, le four tombe à 155 °C. La porte se referme, et la mesure remonte jusqu'à 207,6 °C avant de revenir.
+**D'où viennent ces 7,6 °C ?** L'intégrale a continué à monter pendant que la porte était ouverte, tant que la puissance n'atteignait pas 100 %. De plus, la résistance est plus chaude que l'air du four.
+> **Et le défaut ?** Une mesure à 260 °C coupe la chauffe et **reste mémorisée**, même si la mesure redevient normale. Il faut arrêter pour effacer. Un vrai four possède en plus un thermostat de sécurité, câblé, indépendant de l'automate.
+? Comment réduire le dépassement après la porte ? | Geler l'intégrale tant que la porte est ouverte, puis faire repartir la rampe depuis la mesure.
+? Le capteur est débranché et donne 0,0 °C. Le programme réagit-il ? | Non ! Il teste `Mesure < 0.0`. La consigne étant loin, il chauffe à fond. Il faut détecter le fil coupé sur le courant ou la résistance, et vérifier que la température **monte** quand on chauffe.
+@part Réviser | Pour l'examen et pour plus tard.
+# examen | Examen corrigé | Un sujet d'examen, corrigé
+lead: Une station de remplissage de bidons. Cherche avant d'ouvrir.
+but: Enchaîner les méthodes du cours.
+prep: Toutes les leçons.
+## Le sujet
+Un convoyeur amène un bidon sous une vanne. Le tapis s'arrête, la vanne s'ouvre jusqu'à 5 kg (balance 0-10 kg, 4-20 mA), puis le tapis repart. Cycle de l'automate : 8 ms. Filtre d'entrée : 4 ms.
+? 1. Le bouton d'arrêt est NC. Écris l'équation du tapis, avec marche et auto-maintien. | `Tapis := (Marche OR Tapis) AND Arret;` L'entrée vaut 1 au repos, donc sans `NOT`.
+? 2. Quel courant pour 5 kg ? Quel nombre, sur une carte 0-27648 ? | $4 + 16\times5/10 = 12$ mA. $N = 13\,824$.
+? 3. Trace le Grafcet. | 0 attente ; 1 tapis, jusqu'à bidon présent ; 2 vanne, jusqu'à 5 kg ; 3 égouttage, 1 s ; 4 tapis, jusqu'à bidon parti ; retour en 1.
+? 4. Traduis l'étape 2 en ST. | `2: IF Poids >= 5.0 THEN Etape := 3; ELSIF T_etape.Q THEN Etape := 90; END_IF;`
+? 5. La vanne débite 0,5 kg/s. Quelle erreur au pire, avec 50 ms de fermeture ? | Retard : $4+16+50 = 70$ ms, soit 35 g. On ferme donc un peu avant : c'est l'anticipation de jetée.
+? 6. Le compteur de bidons affiche 4 312 après dix minutes. Cause ? | Il compte des cycles, pas des fronts. Ajouter un `R_TRIG`.
+? 7. Le fil de la balance casse pendant le remplissage. Que se passe-t-il sans protection ? | Le poids lu tombe à 0 : la vanne reste ouverte. Il faut détecter moins de 3,6 mA environ, et limiter la durée de l'étape.
+? 8. Deux lignes du programme écrivent `Vanne`. Que risque-t-on ? | Seule la dernière compte. Une seule écriture, en bas.
+? 9. La vanne d'un produit corrosif : ouverte ou fermée au repos ? | Fermée au repos : elle se ferme si le courant ou l'air manque.
+? 10. L'arrêt d'urgence est câblé sur une entrée de l'automate. Conforme ? | Non : il doit couper la puissance par une chaîne de sécurité indépendante. L'entrée ne sert qu'à l'information.
+# memo | Formulaire | Formulaire et glossaire
+lead: L'essentiel, sur une page.
+but: Retrouver un bloc ou une formule en dix secondes.
+prep: Rien.
+## Formules
+@table Sujet | Formule
+Réponse au pire | $t_{filtre} + 2\,T_{cycle} + t_{sortie}$
+Échelle | $y_{min} + \frac{N-N_{min}}{N_{max}-N_{min}}(y_{max}-y_{min})$
+Courant 4-20 mA | $4 + 16\,x$, avec $x$ de 0 à 1
+PI | $K_p\,e + \frac{K_p}{T_i}\int e\,dt$
+Auto-maintien | $(M + KM)\cdot A$
+Résolution | $\text{étendue}/2^{bits}$
+@end
+## Blocs normalisés
+@table Bloc | Entrées | Sorties
+TON, TOF, TP | IN, PT | Q, ET
+CTU | CU, R, PV | Q, CV
+CTD | CD, LD, PV | Q, CV
+R_TRIG, F_TRIG | CLK | Q
+SR | S1, R | Q1, la mise à 1 domine
+RS | S, R1 | Q1, la remise à 0 domine
+@end
+## Diagnostic
+@table Symptôme | Cherche
+Une sortie ne bouge pas, sa condition est vraie | Une deuxième écriture plus bas
+Le compteur s'emballe | Pas de front
+Le moteur ne démarre jamais | Arrêt NC testé avec `NOT`
+La machine repart après une coupure | Variable `RETAIN` ou sélecteur à la place d'un bouton
+Le cycle s'arrête parfois | Étape sans temps maximal, impulsion trop courte
+La mesure est bloquée au minimum | Fil coupé, 0 mA
+@end
+## Glossaire
+@table Mot | Sens | En anglais
+Automate | Calculateur industriel | PLC
+Cycle, scrutation | Un tour de programme | scan
+Ladder | Langage à contacts | ladder diagram
+Auto-maintien | Sortie qui se retient | seal-in, latch
+Front | Changement de valeur | edge
+Réceptivité | Condition de passage | transition condition
+Forçage | Imposer une valeur | force
+Contacteur | Interrupteur de puissance commandé | contactor
+Interface opérateur | Écran de la machine | HMI
+Supervision | Vue d'ensemble de l'usine | SCADA
+@end
